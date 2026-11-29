@@ -29,13 +29,14 @@ import (
 )
 
 type Meter struct {
-	audio   *Audio
-	service *dbusutil.Service
-	PropsMu sync.RWMutex
-	Volume  float64
-	id      string
-	alive   bool
-	core    *pulse.SourceMeter
+	audio    *Audio
+	service  *dbusutil.Service
+	PropsMu  sync.RWMutex
+	Volume   float64
+	id       string
+	alive    bool
+	quitOnce sync.Once
+	core     *pulse.SourceMeter
 }
 
 //TODO: use pulse.Meter instead of remove pulse.SourceMeter
@@ -52,15 +53,17 @@ func newMeter(id string, core *pulse.SourceMeter, audio *Audio) *Meter {
 }
 
 func (m *Meter) quit() {
-	m.audio.mu.Lock()
-	delete(m.audio.meters, m.id)
-	m.audio.mu.Unlock()
+	m.quitOnce.Do(func() {
+		m.audio.mu.Lock()
+		delete(m.audio.meters, m.id)
+		m.audio.mu.Unlock()
 
-	err := m.service.StopExport(m)
-	if err != nil {
-		logger.Warning(err)
-	}
-	m.core.Destroy()
+		err := m.service.StopExport(m)
+		if err != nil {
+			logger.Warning(err)
+		}
+		m.core.Destroy()
+	})
 }
 
 func (m *Meter) tryQuit() {
@@ -84,6 +87,14 @@ func (m *Meter) Tick() *dbus.Error {
 	m.PropsMu.Lock()
 	m.alive = true
 	m.PropsMu.Unlock()
+	return nil
+}
+
+// Release destroys the meter and its recording stream immediately. Clients
+// that no longer need the meter should call this instead of waiting for the
+// 10 seconds keep-alive timeout. It is safe to call it multiple times.
+func (m *Meter) Release() *dbus.Error {
+	m.quit()
 	return nil
 }
 
