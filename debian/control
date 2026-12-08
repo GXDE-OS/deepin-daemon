@@ -86,7 +86,7 @@ Recommends:
  laptop-mode-tools, 
  iio-sensor-proxy,
  dde-grand-search,
- dde-clipboard, 
+ gxde-clipboard, 
  orca
 Suggests:
  bluez (>=5.4),
