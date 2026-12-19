@@ -1,3 +1,26 @@
+deepin-daemon (4.0.22) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 将高级壁纸轮播调度迁出至 gxde-daemon 的 wallpaper-slideshow 插件，
+    deepin-daemon 仅保留背景切换 API 与 WallpaperSlideShow 设置同步
+  * 保留 4.0.21 的 GXDE Wayland（flakewm）背景切换回退：
+    com.deepin.wm 调用失败时更新 background-uris
+  * 统一 custom-wallpapers 清理策略（retention v1）：图片/视频合计上限 10 个，
+    保护 background-uris、dynamicWallpaper、categories.json 引用及本次新文件，
+    其余按 mtime LRU 清理；复制前检查文件大小，>=100 MiB 的壁纸不复制入库，
+    直接使用原路径（仍经 IsBackgroundFile 校验）
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 19 Dec 2026 18:02:54 +0800
+
+deepin-daemon (4.0.21) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 修复自动切换壁纸在 GXDE Wayland（flakewm）下不生效的问题：
+    当 com.deepin.wm 不支持 ChangeCurrentWorkspaceBackground 时，
+    回退更新 com.deepin.dde.appearance 的 background-uris
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 19 Dec 2026 16:44:28 +0800
+
 deepin-daemon (4.0.20) UNRELEASED; urgency=medium
 
   [ CharOfString ]

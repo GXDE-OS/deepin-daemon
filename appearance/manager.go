@@ -20,14 +20,11 @@
 package appearance
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/ioutil"
-	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -35,7 +32,6 @@ import (
 	"github.com/linuxdeepin/go-dbus-factory/com.deepin.daemon.accounts"
 	"github.com/linuxdeepin/go-dbus-factory/com.deepin.sessionmanager"
 	"github.com/linuxdeepin/go-dbus-factory/com.deepin.wm"
-	"github.com/linuxdeepin/go-dbus-factory/org.freedesktop.login1"
 	"github.com/linuxdeepin/go-x11-client"
 	"github.com/linuxdeepin/go-x11-client/ext/randr"
 	"pkg.deepin.io/dde/api/theme_thumb"
@@ -53,7 +49,6 @@ import (
 	"pkg.deepin.io/lib/fsnotify"
 	"pkg.deepin.io/lib/strv"
 	dutils "pkg.deepin.io/lib/utils"
-	"pkg.deepin.io/lib/xdg/basedir"
 )
 
 // The supported types
@@ -85,9 +80,6 @@ const (
 	gsKeyOpacity            = "opacity"
 	gsKeyWallpaperSlideshow = "wallpaper-slideshow"
 
-	wsPolicyLogin  = "login"
-	wsPolicyWakeup = "wakeup"
-
 	defaultIconTheme      = "deepin"
 	defaultGtkTheme       = "deepin"
 	defaultCursorTheme    = "deepin"
@@ -100,14 +92,34 @@ const (
 	dbusInterface   = dbusServiceName
 )
 
-var wrConfigFile = filepath.Join(basedir.GetUserConfigDir(), "deepin/dde-daemon/appearance/wallpaper-slideshow.json")
+// workspaceBackgroundSetter 是 com.deepin.wm 中设置当前工作区背景的方法集合。
+// 使用接口便于单元测试模拟 WM 调用失败（如 flakewm 返回 UnknownMethod）的场景。
+type workspaceBackgroundSetter interface {
+	ChangeCurrentWorkspaceBackground(flags dbus.Flags, uri string) error
+}
+
+// backgroundImageBlurrer 是 accounts.ImageBlur 中生成背景模糊图的方法集合。
+type backgroundImageBlurrer interface {
+	Get(flags dbus.Flags, source string) (string, error)
+}
+
+// backgroundURIStore 是 gio.Settings 中读写 background-uris 所需的方法集合。
+type backgroundURIStore interface {
+	GetStrv(key string) []string
+	SetStrv(key string, value []string) bool
+}
+
+var (
+	_ workspaceBackgroundSetter = (*wm.Wm)(nil)
+	_ backgroundImageBlurrer    = (*accounts.ImageBlur)(nil)
+	_ backgroundURIStore        = (*gio.Settings)(nil)
+)
 
 // Manager shows current themes and fonts settings, emit 'Changed' signal if modified
 // if themes list changed will emit 'Refreshed' signal
 type Manager struct {
 	service        *dbusutil.Service
 	sessionSigLoop *dbusutil.SignalLoop
-	sysSigLoop     *dbusutil.SignalLoop
 	xConn          *x.Conn
 	syncConfig     *dsync.Config
 	bgSyncConfig   *dsync.Config
@@ -123,13 +135,9 @@ type Manager struct {
 	FontSize           gsprop.Double `prop:"access:rw"`
 	WallpaperSlideShow gsprop.String `prop:"access:rw"`
 
-	wsLoop      *WSLoop
-	wsScheduler *WSScheduler
-
-	userObj       *accounts.User
-	imageBlur     *accounts.ImageBlur
-	xSettings     *sessionmanager.XSettings
-	login1Manager *login1.Manager
+	userObj   *accounts.User
+	imageBlur *accounts.ImageBlur
+	xSettings *sessionmanager.XSettings
 
 	setting        *gio.Settings
 	xSettingsGs    *gio.Settings
@@ -190,9 +198,6 @@ func newManager(service *dbusutil.Service) *Manager {
 	m.FontSize.Bind(m.setting, gsKeyFontSize)
 	m.Opacity.Bind(m.setting, gsKeyOpacity)
 	m.WallpaperSlideShow.Bind(m.setting, gsKeyWallpaperSlideshow)
-
-	m.wsLoop = newWSLoop()
-	m.wsScheduler = newWSScheduler()
 
 	m.gnomeBgSetting, _ = dutils.CheckAndNewGSettings(gnomeBgSchema)
 
@@ -263,11 +268,6 @@ func (m *Manager) destroy() {
 	m.xSettings.RemoveHandler(proxy.RemoveAllHandlers)
 	m.syncConfig.Destroy()
 	m.bgSyncConfig.Destroy()
-
-	m.sysSigLoop.Stop()
-	m.login1Manager.RemoveHandler(proxy.RemoveAllHandlers)
-
-	m.wsScheduler.stop()
 
 	if m.setting != nil {
 		m.setting.Unref()
@@ -397,12 +397,6 @@ func (m *Manager) init() error {
 	if err != nil {
 		logger.Warning(err)
 	}
-
-	m.sysSigLoop = dbusutil.NewSignalLoop(systemBus, 10)
-	m.sysSigLoop.Start()
-	m.login1Manager = login1.NewManager(systemBus)
-	m.login1Manager.InitSignalExt(m.sysSigLoop, true)
-	m.initWallpaperSlideshow()
 
 	err = m.loadDefaultFontConfig(defaultFontConfigFile)
 	if err != nil {
@@ -579,16 +573,59 @@ func (m *Manager) doSetBackground(value string) (string, error) {
 	}
 	logger.Debug("prepare result:", file)
 	uri := dutils.EncodeURI(file, dutils.SCHEME_FILE)
-	err = m.wm.ChangeCurrentWorkspaceBackground(0, uri)
+	err = applyBackground(m.wm, m.imageBlur, file, uri, m.setCurrentBackgroundURI)
 	if err != nil {
 		return "", err
 	}
-
-	_, err = m.imageBlur.Get(0, file)
-	if err != nil {
-		logger.Warning("call imageBlur.Get err:", err)
-	}
 	return file, nil
+}
+
+// applyBackground 将背景应用到当前工作区。优先调用 com.deepin.wm；
+// 当 WM 调用失败时（例如 GXDE Wayland 会话中的 flakewm 仅实现
+// PerformAction/GetIsShowDesktop/SetShowDesktop，调用
+// ChangeCurrentWorkspaceBackground 会返回 UnknownMethod），回退调用
+// fallback 更新 gsettings 的 background-uris，让桌面面板刷新背景。
+func applyBackground(wmSetter workspaceBackgroundSetter, imageBlur backgroundImageBlurrer,
+	file, uri string, fallback func(uri string) error) error {
+	err := wmSetter.ChangeCurrentWorkspaceBackground(0, uri)
+	if err != nil {
+		logger.Warningf("call wm.ChangeCurrentWorkspaceBackground failed: %v, fallback to update %s",
+			err, gsKeyBackgroundURIs)
+		if fallbackErr := fallback(uri); fallbackErr != nil {
+			return fmt.Errorf("change background via wm failed: %v; fallback to update %s failed: %v",
+				err, gsKeyBackgroundURIs, fallbackErr)
+		}
+	}
+
+	if imageBlur != nil {
+		_, err = imageBlur.Get(0, file)
+		if err != nil {
+			logger.Warning("call imageBlur.Get err:", err)
+		}
+	}
+	return nil
+}
+
+// setCurrentBackgroundURI 更新 com.deepin.dde.appearance background-uris 的
+// 索引 0（当前工作区背景），保留其它工作区条目。
+func (m *Manager) setCurrentBackgroundURI(uri string) error {
+	if m.setting == nil {
+		return errors.New("appearance settings is nil")
+	}
+	return updateBackgroundURI(m.setting, uri)
+}
+
+func updateBackgroundURI(gs backgroundURIStore, uri string) error {
+	uris := gs.GetStrv(gsKeyBackgroundURIs)
+	newURIs := []string{uri}
+	if len(uris) > 1 {
+		newURIs = append(newURIs, uris[1:]...)
+	}
+
+	if !gs.SetStrv(gsKeyBackgroundURIs, newURIs) {
+		return fmt.Errorf("failed to set %s", gsKeyBackgroundURIs)
+	}
+	return nil
 }
 
 func (m *Manager) doSetGreeterBackground(value string) error {
@@ -697,134 +734,4 @@ func (m *Manager) setDesktopBackgrounds(val []string) {
 
 func (*Manager) GetInterfaceName() string {
 	return dbusInterface
-}
-
-func (m *Manager) saveWSConfig(t time.Time) error {
-	cfg := &WSConfig{
-		LastChange: t,
-		Showed:     m.wsLoop.GetShowed(),
-	}
-
-	return cfg.save(wrConfigFile)
-}
-
-func (m *Manager) autoChangeBg(t time.Time) {
-	logger.Debug("autoChangeBg", t)
-	file := m.wsLoop.GetNext()
-	if file == "" {
-		logger.Warning("file is empty")
-		return
-	}
-
-	_, err := m.doSetBackground(file)
-	if err != nil {
-		logger.Warning("failed to set background:", err)
-	}
-
-	err = m.saveWSConfig(t)
-	if err != nil {
-		logger.Warning(err)
-	}
-}
-
-func (m *Manager) initWallpaperSlideshow() {
-	_, err := m.login1Manager.ConnectPrepareForSleep(func(before bool) {
-		if !before {
-			// after sleep
-			if m.WallpaperSlideShow.Get() == wsPolicyWakeup {
-				m.autoChangeBg(time.Now())
-			}
-		}
-	})
-	if err != nil {
-		logger.Warning(err)
-	}
-	m.wsScheduler.fn = m.autoChangeBg
-
-	policy := m.WallpaperSlideShow.Get()
-
-	if isValidWSPolicy(policy) {
-		m.loadWSConfig()
-	}
-
-	if policy == wsPolicyLogin {
-		err = m.changeBgAfterLogin()
-		if err != nil {
-			logger.Warning("failed to change background after login:", err)
-		}
-	} else {
-		nSec, err := strconv.ParseUint(policy, 10, 32)
-		if err == nil {
-			m.wsScheduler.updateInterval(time.Duration(nSec) * time.Second)
-		}
-	}
-}
-
-func (m *Manager) changeBgAfterLogin() error {
-	runDir, err := basedir.GetUserRuntimeDir(true)
-	if err != nil {
-		return err
-	}
-
-	currentSessionId, err := getSessionId("/proc/self/sessionid")
-	if err != nil {
-		return err
-	}
-
-	var needChangeBg bool
-	markFile := filepath.Join(runDir, "dde-daemon-wallpaper-slideshow-login")
-	sessionId, err := getSessionId(markFile)
-	if err == nil {
-		if sessionId != currentSessionId {
-			needChangeBg = true
-		}
-	} else if os.IsNotExist(err) {
-		needChangeBg = true
-	} else if err != nil {
-		return err
-	}
-
-	if needChangeBg {
-		m.autoChangeBg(time.Now())
-		err = ioutil.WriteFile(markFile, []byte(currentSessionId), 0644)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func getSessionId(filename string) (string, error) {
-	content, err := ioutil.ReadFile(filename)
-	if err != nil {
-		return "", err
-	}
-	return string(bytes.TrimSpace(content)), nil
-}
-
-func (m *Manager) loadWSConfig() {
-	cfg := loadWSConfigSafe(wrConfigFile)
-	logger.Debug("loadWSConfig lastChange:", cfg.LastChange)
-
-	m.wsScheduler.mu.Lock()
-	m.wsScheduler.lastRun = cfg.LastChange
-	m.wsScheduler.mu.Unlock()
-
-	m.wsLoop.mu.Lock()
-	for _, file := range cfg.Showed {
-		m.wsLoop.showed[file] = struct{}{}
-	}
-	m.wsLoop.mu.Unlock()
-}
-
-func (m *Manager) updateWSPolicy(policy string) {
-	if isValidWSPolicy(policy) {
-		m.loadWSConfig()
-	}
-	nSec, err := strconv.ParseUint(policy, 10, 32)
-	if err == nil {
-		m.wsScheduler.updateInterval(time.Duration(nSec) * time.Second)
-	} else {
-		m.wsScheduler.stop()
-	}
 }

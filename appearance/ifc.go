@@ -143,10 +143,7 @@ func (m *Manager) set(ty, value string) error {
 			m.CursorTheme.Set(value)
 		}
 	case TypeBackground:
-		file, err := m.doSetBackground(value)
-		if err == nil {
-			m.wsLoop.AddToShowed(file)
-		}
+		_, err = m.doSetBackground(value)
 	case TypeGreeterBackground:
 		err = m.doSetGreeterBackground(value)
 	case TypeStandardFont:

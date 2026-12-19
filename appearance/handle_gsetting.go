@@ -70,10 +70,6 @@ func (m *Manager) listenGSettingChanged() {
 			m.setDesktopBackgrounds(bgs)
 			value = strings.Join(bgs, ";")
 
-		case gsKeyWallpaperSlideshow:
-			policy := m.setting.GetString(key)
-			m.updateWSPolicy(policy)
-
 		default:
 			return
 		}
@@ -99,13 +95,11 @@ func (m *Manager) listenBgGSettings() {
 
 		logger.Debug(wrapBgSchema, "changed")
 		value := m.wrapBgSetting.GetString(key)
-		file, err := m.doSetBackground(value)
+		_, err := m.doSetBackground(value)
 		if err != nil {
 			logger.Warning(err)
 			return
 		}
-
-		m.wsLoop.AddToShowed(file)
 	})
 
 	if m.gnomeBgSetting == nil {
@@ -118,12 +112,10 @@ func (m *Manager) listenBgGSettings() {
 
 		logger.Debug(gnomeBgSchema, "changed")
 		value := m.gnomeBgSetting.GetString(gsKeyBackground)
-		file, err := m.doSetBackground(value)
+		_, err := m.doSetBackground(value)
 		if err != nil {
 			logger.Warning(err)
 			return
 		}
-
-		m.wsLoop.AddToShowed(file)
 	})
 }
