@@ -1,3 +1,18 @@
+deepin-daemon (4.0.23) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 修复 GXDE Wayland 下自动息屏、锁屏与待机失效：
+    - power 模块新增 dde-wayland-idle，通过 ext-idle-notify-v1 监听空闲，
+      并通过 dde-wayland-dpms / org_kde_kwin_dpms 控制显示器开关；
+    - 新增 SetIdleInhibited 接口，供 gxde-lock 转发
+      org.freedesktop.ScreenSaver.Inhibit；
+    - 通过 dde-wayland-active-window 和 wlr-foreign-toplevel-management，在
+      Wayland 下移植 fullscreen-workaround-app-list 全屏白名单兜底，并支持
+      fullscreen-workaround-enabled 开关；
+    - Wayland 下不再要求 X11 会话活跃，也不再等待 X11 锁屏窗口。
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 20 Dec 2026 14:29:12 +0800
+
 deepin-daemon (4.0.22) UNRELEASED; urgency=medium
 
   [ shenmo ]
