@@ -18,6 +18,9 @@ BINARIES =  \
 	    default-terminal \
 	    dde-greeter-setter
 
+WAYLAND_CFLAGS = $(shell pkg-config --cflags wayland-client)
+WAYLAND_LIBS = $(shell pkg-config --libs wayland-client)
+
 LANGUAGES = $(basename $(notdir $(wildcard misc/po/*.po)))
 
 all: build
@@ -37,6 +40,39 @@ out/bin/default-file-manager: bin/default-file-manager/main.c
 
 out/bin/desktop-toggle: bin/desktop-toggle/main.c | prepare
 	gcc $^ $(shell pkg-config --cflags --libs x11 gio-2.0) -o $@
+
+out/protocols/ext-idle-notify-v1-client-protocol.h: misc/protocols/ext-idle-notify-v1.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner client-header $< $@
+
+out/protocols/ext-idle-notify-v1-protocol.c: misc/protocols/ext-idle-notify-v1.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner private-code $< $@
+
+out/protocols/dpms-client-protocol.h: misc/protocols/dpms.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner client-header $< $@
+
+out/protocols/dpms-protocol.c: misc/protocols/dpms.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner private-code $< $@
+
+out/protocols/wlr-foreign-toplevel-management-unstable-v1-client-protocol.h: misc/protocols/wlr-foreign-toplevel-management-unstable-v1.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner client-header $< $@
+
+out/protocols/wlr-foreign-toplevel-management-unstable-v1-protocol.c: misc/protocols/wlr-foreign-toplevel-management-unstable-v1.xml | prepare
+	mkdir -p $(@D)
+	wayland-scanner private-code $< $@
+
+out/bin/dde-wayland-idle: bin/dde-wayland-idle/main.c out/protocols/ext-idle-notify-v1-protocol.c | prepare out/protocols/ext-idle-notify-v1-client-protocol.h
+	gcc -Iout/protocols $(WAYLAND_CFLAGS) $^ $(WAYLAND_LIBS) -o $@
+
+out/bin/dde-wayland-dpms: bin/dde-wayland-dpms/main.c out/protocols/dpms-protocol.c | prepare out/protocols/dpms-client-protocol.h
+	gcc -Iout/protocols $(WAYLAND_CFLAGS) $^ $(WAYLAND_LIBS) -o $@
+
+out/bin/dde-wayland-active-window: bin/dde-wayland-active-window/main.c out/protocols/wlr-foreign-toplevel-management-unstable-v1-protocol.c | prepare out/protocols/wlr-foreign-toplevel-management-unstable-v1-client-protocol.h
+	gcc -Iout/protocols $(WAYLAND_CFLAGS) $^ $(WAYLAND_LIBS) -o $@
 
 out/pam_deepin_auth.so: misc/pam-module/deepin_auth.c
 	gcc -fPIC -shared -Wall $(shell pkg-config --libs libsystemd) -o $@ $^
@@ -59,7 +95,7 @@ ts_to_policy:
 	deepin-policy-ts-convert ts2policy misc/polkit-action/com.deepin.daemon.Grub2.policy.in misc/ts/com.deepin.daemon.Grub2.policy misc/polkit-action/com.deepin.daemon.Grub2.policy
 	deepin-policy-ts-convert ts2policy misc/polkit-action/com.deepin.daemon.accounts.policy.in misc/ts/com.deepin.daemon.accounts.policy misc/polkit-action/com.deepin.daemon.accounts.policy
 
-build: prepare out/bin/default-terminal out/bin/default-file-manager out/bin/desktop-toggle out/pam_deepin_auth.so $(addprefix out/bin/, ${BINARIES}) ts_to_policy
+build: prepare out/bin/default-terminal out/bin/default-file-manager out/bin/desktop-toggle out/bin/dde-wayland-idle out/bin/dde-wayland-dpms out/bin/dde-wayland-active-window out/pam_deepin_auth.so $(addprefix out/bin/, ${BINARIES}) ts_to_policy
 
 test: prepare
 	env GOPATH="${GOPATH}:${CURDIR}/${GOPATH_DIR}" go test -v ./...

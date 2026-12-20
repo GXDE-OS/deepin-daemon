@@ -48,6 +48,9 @@ type powerSavePlan struct {
 	mu                 sync.Mutex
 	idleOn             bool
 	screensaverRunning bool
+	waylandIdle        *waylandIdleWatcher
+	idleInhibited      bool
+	idleInhibitMu      sync.Mutex
 
 	atomNetWMStateFullscreen    x.Atom
 	atomNetWMStateFocused       x.Atom
@@ -71,6 +74,9 @@ func newPowerSavePlan(manager *Manager) (string, submodule, error) {
 
 	p.fullscreenWorkaroundAppList = manager.settings.GetStrv(
 		"fullscreen-workaround-app-list")
+	if isWaylandSession() {
+		p.waylandIdle = newWaylandIdleWatcher(p.HandleIdleOn, p.HandleIdleOff)
+	}
 	return submodulePSP, p, nil
 }
 
@@ -196,6 +202,9 @@ func (psp *powerSavePlan) interruptTasks() {
 }
 
 func (psp *powerSavePlan) Destroy() {
+	if psp.waylandIdle != nil {
+		psp.waylandIdle.Stop()
+	}
 	psp.interruptTasks()
 }
 
@@ -308,6 +317,12 @@ func (psp *powerSavePlan) Update(screenSaverStartDelay, screenBlackDelay, sleepD
 func (psp *powerSavePlan) setScreenSaverTimeout(seconds int32) error {
 	psp.screenSaverTimeout = seconds
 	logger.Debugf("set ScreenSaver timeout to %d", seconds)
+	if isWaylandSession() {
+		if psp.waylandIdle != nil && !psp.idleInhibited {
+			psp.waylandIdle.Start(seconds)
+		}
+		return nil
+	}
 	err := psp.manager.helper.ScreenSaver.SetTimeout(0, uint32(seconds), 0, false)
 	if err != nil {
 		logger.Warningf("failed to set ScreenSaver timeout %d: %v", seconds, err)
@@ -408,6 +423,12 @@ func (psp *powerSavePlan) screenBlack() {
 }
 
 func (psp *powerSavePlan) shouldPreventIdle() (bool, error) {
+	if !psp.manager.settings.GetBoolean(settingKeyFullScreenWorkaroundEnabled) {
+		return false, nil
+	}
+	if isWaylandSession() {
+		return psp.shouldPreventIdleWayland()
+	}
 	conn := psp.manager.helper.xConn
 	activeWin, err := ewmh.GetActiveWindow(conn).Reply(conn)
 	if err != nil {
@@ -453,13 +474,18 @@ func (psp *powerSavePlan) HandleIdleOn() {
 	if psp.idleOn {
 		return
 	}
+	if psp.idleInhibited {
+		return
+	}
 
-	if isActive, err := psp.manager.isX11SessionActive(); err != nil {
-		logger.Warning(err)
-		return
-	} else if !isActive {
-		logger.Info("X11 session is inactive, don't HandleIdleOn")
-		return
+	if !isWaylandSession() {
+		if isActive, err := psp.manager.isX11SessionActive(); err != nil {
+			logger.Warning(err)
+			return
+		} else if !isActive {
+			logger.Info("X11 session is inactive, don't HandleIdleOn")
+			return
+		}
 	}
 
 	// check window
@@ -469,9 +495,15 @@ func (psp *powerSavePlan) HandleIdleOn() {
 	}
 	if preventIdle {
 		logger.Debug("prevent idle")
-		err := psp.manager.helper.ScreenSaver.SimulateUserActivity(0)
-		if err != nil {
-			logger.Warning(err)
+		if isWaylandSession() {
+			if psp.waylandIdle != nil {
+				psp.waylandIdle.Start(psp.screenSaverTimeout)
+			}
+		} else {
+			err := psp.manager.helper.ScreenSaver.SimulateUserActivity(0)
+			if err != nil {
+				logger.Warning(err)
+			}
 		}
 		return
 	}

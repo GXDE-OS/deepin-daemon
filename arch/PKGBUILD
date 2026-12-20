@@ -16,13 +16,13 @@ depends=('upower' 'networkmanager' 'iso-codes' 'gvfs' 'gnome-keyring' 'gxde-desk
          'bamf' 'gxde-polkit-agent' 'xdotool' 'pam' 'libnl' 'dnsmasq' 'imwheel' 'procps-ng'
          'gxde-shell-tools' 'gxde-installer-timezones' 'gxde-api' 'fprintd'
          'gtk3' 'glib2' 'gdk-pixbuf-xlib' 'fontconfig' 'libinput' 'libx11' 'libxcb' 'libxcursor'
-         'libxfixes' 'libxi' 'libxkbfile' 'libxtst' 'systemd-libs' 'libfprint' 'libpulse' 'glibc')
+         'libxfixes' 'libxi' 'libxkbfile' 'libxtst' 'systemd-libs' 'libfprint' 'libpulse' 'glibc' 'wayland')
 optdepends=('proxychains-ng: application proxy'
             'flatpak: Flatpak application support'
             'iio-sensor-proxy: automatic screen rotation and light sensors'
             'orca: screen reader'
             'bluez: Bluetooth')
-makedepends=('git' 'go' 'python' 'librsvg' 'deepin-gettext-tools' 'golang-gxde-dev')
+makedepends=('git' 'go' 'python' 'librsvg' 'deepin-gettext-tools' 'golang-gxde-dev' 'wayland')
 provides=('deepin-daemon' "deepin-daemon-git=$pkgver")
 conflicts=('deepin-daemon' 'deepin-daemon-git')
 replaces=('deepin-daemon-git')

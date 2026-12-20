@@ -43,6 +43,8 @@ type Manager struct {
 	warnLevelCountTicker *countTicker
 	warnLevelConfig      *WarnLevelConfigManager
 	submodules           map[string]submodule
+	powerSavePlanMu      sync.RWMutex
+	powerSavePlan        *powerSavePlan
 	inhibitor            *sleepInhibitor
 	inhibitFd            dbus.UnixFD
 
@@ -97,6 +99,10 @@ type Manager struct {
 	lightLevelUnit               string
 	lidSwitchState               uint
 	sessionActive                bool
+
+	methods *struct {
+		SetIdleInhibited func() `in:"inhibited"`
+	}
 }
 
 func newManager(service *dbusutil.Service) (*Manager, error) {
@@ -308,6 +314,32 @@ func (m *Manager) Reset() *dbus.Error {
 		logger.Debug("reset setting", key)
 		m.settings.Reset(key)
 	}
+	return nil
+}
+
+func (m *Manager) setPowerSavePlan(psp *powerSavePlan) {
+	m.powerSavePlanMu.Lock()
+	m.powerSavePlan = psp
+	m.powerSavePlanMu.Unlock()
+}
+
+func (m *Manager) getPowerSavePlan() *powerSavePlan {
+	m.powerSavePlanMu.RLock()
+	defer m.powerSavePlanMu.RUnlock()
+	return m.powerSavePlan
+}
+
+func (m *Manager) SetIdleInhibited(inhibited bool) *dbus.Error {
+	if !isWaylandSession() {
+		return nil
+	}
+
+	psp := m.getPowerSavePlan()
+	if psp == nil {
+		logger.Warning("SetIdleInhibited: power save plan is not ready")
+		return nil
+	}
+	psp.SetIdleInhibited(inhibited)
 	return nil
 }
 

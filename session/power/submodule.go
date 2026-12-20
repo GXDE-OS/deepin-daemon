@@ -41,6 +41,9 @@ func (m *Manager) initSubmodules() {
 			continue
 		}
 		m.submodules[name] = submoduleInstance
+		if psp, ok := submoduleInstance.(*powerSavePlan); ok {
+			m.setPowerSavePlan(psp)
+		}
 	}
 }
 
@@ -71,4 +74,5 @@ func (m *Manager) destroySubmodules() {
 		}
 		m.submodules = nil
 	}
+	m.setPowerSavePlan(nil)
 }

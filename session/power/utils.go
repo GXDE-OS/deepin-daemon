@@ -91,11 +91,20 @@ func (m *Manager) waitWindowViewable(wmClassInstance, wmClassClass string, timeo
 func (m *Manager) lockWaitShow(timeout time.Duration) {
 	const ddeLock = "dde-lock"
 	m.doLock()
+	if isWaylandSession() {
+		return
+	}
 	m.waitWindowViewable(ddeLock, ddeLock, timeout)
 }
 
 func (m *Manager) setDPMSModeOn() {
 	logger.Info("DPMS On")
+	if isWaylandSession() {
+		if err := runWaylandDpmsHelper("on"); err != nil {
+			logger.Warning("Set Wayland DPMS on error:", err)
+		}
+		return
+	}
 	c := m.helper.xConn
 	err := dpms.ForceLevelChecked(c, dpms.DPMSModeOn).Check(c)
 	if err != nil {
@@ -105,6 +114,12 @@ func (m *Manager) setDPMSModeOn() {
 
 func (m *Manager) setDPMSModeOff() {
 	logger.Info("DPMS Off")
+	if isWaylandSession() {
+		if err := runWaylandDpmsHelper("off"); err != nil {
+			logger.Warning("Set Wayland DPMS off error:", err)
+		}
+		return
+	}
 	c := m.helper.xConn
 	err := dpms.ForceLevelChecked(c, dpms.DPMSModeOff).Check(c)
 	if err != nil {
