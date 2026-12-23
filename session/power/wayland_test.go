@@ -140,3 +140,10 @@ func TestIdleInhibitionSessionLockOverride(t *testing.T) {
 		t.Fatal("inhibitor held across unlock should become active again")
 	}
 }
+
+func TestDoLockSkipsWhenSessionLocked(t *testing.T) {
+	m := &Manager{}
+	m.setPowerSavePlan(&powerSavePlan{sessionLocked: true})
+	// If the guard is missing, doLock dereferences the nil helper and panics.
+	m.doLock()
+}

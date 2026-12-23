@@ -128,6 +128,14 @@ func (m *Manager) setDPMSModeOff() {
 }
 
 func (m *Manager) doLock() {
+	// RequestLock does not return when the session is already locked, which
+	// blocks the screen-black task before it can turn off DPMS. Skip the
+	// redundant lock request in that case.
+	if psp := m.getPowerSavePlan(); psp != nil && psp.isSessionLocked() {
+		logger.Debug("session is already locked, skip RequestLock")
+		return
+	}
+
 	logger.Info("Lock Screen")
 	sessionManager := m.helper.SessionManager
 	if sessionManager != nil {

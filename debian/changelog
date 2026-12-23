@@ -1,3 +1,12 @@
+deepin-daemon (4.0.25) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 修复手动锁屏后自动熄屏不生效：会话已经锁定时再次调用
+    com.deepin.SessionManager.RequestLock 不会返回，导致自动息屏任务
+    阻塞在关闭 DPMS 之前；现在已锁屏时跳过多余的锁屏请求。
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 23 Dec 2026 23:14:15 +0800
+
 deepin-daemon (4.0.24) UNRELEASED; urgency=medium
 
   [ shenmo ]

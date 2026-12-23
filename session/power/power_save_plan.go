@@ -542,6 +542,12 @@ func (psp *powerSavePlan) idleInhibitionActiveLocked() bool {
 	return psp.idleInhibited && !psp.sessionLocked
 }
 
+func (psp *powerSavePlan) isSessionLocked() bool {
+	psp.mu.Lock()
+	defer psp.mu.Unlock()
+	return psp.sessionLocked
+}
+
 // setSessionLocked is called when logind reports the session's LockedHint.
 // While locked, client inhibitors are remembered but not allowed to suppress
 // screen blanking and suspend; unlocking restores them if they are still held.
