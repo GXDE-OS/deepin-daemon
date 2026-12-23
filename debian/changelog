@@ -1,3 +1,13 @@
+deepin-daemon (4.0.24) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 锁屏期间忽略客户端空闲抑制和全屏白名单，解锁后恢复：
+    - 通过 logind Session.LockedHint 跟踪 gxde-lock 设置的锁屏状态；
+    - 锁屏时保持 Wayland 空闲检测，不再因客户端 Inhibit 或多媒体全屏
+      应用而阻止自动息屏与待机；解锁后按仍持有的抑制重新生效。
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 23 Dec 2026 00:19:14 +0800
+
 deepin-daemon (4.0.23) UNRELEASED; urgency=medium
 
   [ shenmo ]
