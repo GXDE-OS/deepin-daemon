@@ -49,7 +49,9 @@ type powerSavePlan struct {
 	idleOn             bool
 	screensaverRunning bool
 	waylandIdle        *waylandIdleWatcher
+	lockWatcher        *sessionLockWatcher
 	idleInhibited      bool
+	sessionLocked      bool
 	idleInhibitMu      sync.Mutex
 
 	atomNetWMStateFullscreen    x.Atom
@@ -133,6 +135,7 @@ func (psp *powerSavePlan) Reset() {
 }
 
 func (psp *powerSavePlan) Start() error {
+	psp.initSessionLockWatcher()
 	psp.Reset()
 	psp.initSettingsChangedHandler()
 
@@ -202,6 +205,7 @@ func (psp *powerSavePlan) interruptTasks() {
 }
 
 func (psp *powerSavePlan) Destroy() {
+	psp.destroySessionLockWatcher()
 	if psp.waylandIdle != nil {
 		psp.waylandIdle.Stop()
 	}
@@ -318,7 +322,7 @@ func (psp *powerSavePlan) setScreenSaverTimeout(seconds int32) error {
 	psp.screenSaverTimeout = seconds
 	logger.Debugf("set ScreenSaver timeout to %d", seconds)
 	if isWaylandSession() {
-		if psp.waylandIdle != nil && !psp.idleInhibited {
+		if psp.waylandIdle != nil && !psp.idleInhibitionActiveLocked() {
 			psp.waylandIdle.Start(seconds)
 		}
 		return nil
@@ -474,7 +478,7 @@ func (psp *powerSavePlan) HandleIdleOn() {
 	if psp.idleOn {
 		return
 	}
-	if psp.idleInhibited {
+	if psp.idleInhibitionActiveLocked() {
 		return
 	}
 
@@ -488,24 +492,28 @@ func (psp *powerSavePlan) HandleIdleOn() {
 		}
 	}
 
-	// check window
-	preventIdle, err := psp.shouldPreventIdle()
-	if err != nil {
-		logger.Warning(err)
-	}
-	if preventIdle {
-		logger.Debug("prevent idle")
-		if isWaylandSession() {
-			if psp.waylandIdle != nil {
-				psp.waylandIdle.Start(psp.screenSaverTimeout)
-			}
-		} else {
-			err := psp.manager.helper.ScreenSaver.SimulateUserActivity(0)
-			if err != nil {
-				logger.Warning(err)
-			}
+	// While the session is locked, application idle inhibitors and the
+	// fullscreen workaround must not keep the display awake. The locker has
+	// already covered the desktop, so the fullscreen app is not being watched.
+	if !psp.sessionLocked {
+		preventIdle, err := psp.shouldPreventIdle()
+		if err != nil {
+			logger.Warning(err)
 		}
-		return
+		if preventIdle {
+			logger.Debug("prevent idle")
+			if isWaylandSession() {
+				if psp.waylandIdle != nil {
+					psp.waylandIdle.Start(psp.screenSaverTimeout)
+				}
+			} else {
+				err := psp.manager.helper.ScreenSaver.SimulateUserActivity(0)
+				if err != nil {
+					logger.Warning(err)
+				}
+			}
+			return
+		}
 	}
 	psp.idleOn = true
 
@@ -525,6 +533,36 @@ func (psp *powerSavePlan) HandleIdleOn() {
 		logger.Debugf("do %s after %v", t.name, delay)
 		task := newDelayedTask(t.name, delay, t.fn)
 		psp.addTaskNoLock(task)
+	}
+}
+
+// idleInhibitionActiveLocked reports whether a client-held idle inhibitor is
+// currently effective. Callers must hold psp.mu.
+func (psp *powerSavePlan) idleInhibitionActiveLocked() bool {
+	return psp.idleInhibited && !psp.sessionLocked
+}
+
+// setSessionLocked is called when logind reports the session's LockedHint.
+// While locked, client inhibitors are remembered but not allowed to suppress
+// screen blanking and suspend; unlocking restores them if they are still held.
+func (psp *powerSavePlan) setSessionLocked(locked bool) {
+	psp.idleInhibitMu.Lock()
+	defer psp.idleInhibitMu.Unlock()
+
+	psp.mu.Lock()
+	if psp.sessionLocked == locked {
+		psp.mu.Unlock()
+		return
+	}
+	oldInhibited := psp.idleInhibitionActiveLocked()
+	psp.sessionLocked = locked
+	newInhibited := psp.idleInhibitionActiveLocked()
+	timeout := psp.screenSaverTimeout
+	psp.mu.Unlock()
+
+	logger.Debugf("session locked state changed to %v", locked)
+	if oldInhibited != newInhibited {
+		psp.applyIdleInhibition(newInhibited, timeout)
 	}
 }
 

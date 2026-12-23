@@ -179,10 +179,25 @@ func (psp *powerSavePlan) SetIdleInhibited(inhibited bool) {
 		psp.mu.Unlock()
 		return
 	}
+	oldInhibited := psp.idleInhibitionActiveLocked()
 	psp.idleInhibited = inhibited
+	newInhibited := psp.idleInhibitionActiveLocked()
 	timeout := psp.screenSaverTimeout
 	psp.mu.Unlock()
 
+	if oldInhibited == newInhibited {
+		return
+	}
+	psp.applyIdleInhibition(newInhibited, timeout)
+}
+
+// applyIdleInhibition starts or stops the Wayland idle watcher according to
+// the effective (post lock-state) inhibition. The caller must hold
+// idleInhibitMu, and must not hold psp.mu.
+func (psp *powerSavePlan) applyIdleInhibition(inhibited bool, timeout int32) {
+	if !isWaylandSession() {
+		return
+	}
 	if inhibited {
 		if psp.waylandIdle != nil {
 			psp.waylandIdle.Stop()

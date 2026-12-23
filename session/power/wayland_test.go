@@ -98,3 +98,45 @@ func TestWaylandAppMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleInhibitionSessionLockOverride(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
+
+	psp := &powerSavePlan{}
+	active := func() bool {
+		psp.mu.Lock()
+		defer psp.mu.Unlock()
+		return psp.idleInhibitionActiveLocked()
+	}
+
+	psp.SetIdleInhibited(true)
+	if !active() {
+		t.Fatal("client inhibitor should be active while unlocked")
+	}
+
+	psp.setSessionLocked(true)
+	if active() {
+		t.Fatal("client inhibitor should be ignored while locked")
+	}
+
+	psp.setSessionLocked(false)
+	if !active() {
+		t.Fatal("client inhibitor should be restored after unlock")
+	}
+
+	psp.SetIdleInhibited(false)
+	if active() {
+		t.Fatal("released client inhibitor should not be active")
+	}
+
+	psp.setSessionLocked(true)
+	psp.SetIdleInhibited(true)
+	if active() {
+		t.Fatal("new inhibitor should be ignored while locked")
+	}
+
+	psp.setSessionLocked(false)
+	if !active() {
+		t.Fatal("inhibitor held across unlock should become active again")
+	}
+}
