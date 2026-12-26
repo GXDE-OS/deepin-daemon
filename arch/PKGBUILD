@@ -1,6 +1,6 @@
 # Maintainer: CharOfString <root@charofstring.cc>
 pkgname=gxde-deepin-daemon
-pkgver=4.0.25
+pkgver=4.0.26
 pkgrel=1
 pkgdesc='Daemon handling the GXDE session settings'
 arch=('x86_64' 'aarch64')
@@ -12,7 +12,7 @@ license=('GPL-3.0-or-later')
 # code (the former is missing on Arch, the latter on aarch64) and user-setup
 # is Debian installer specific, so they are left out.
 depends=('upower' 'networkmanager' 'iso-codes' 'gvfs' 'gnome-keyring' 'gxde-desktop-base'
-         'gxde-sound-theme' 'flakewm' 'gxde-desktop-schemas' 'mobile-broadband-provider-info'
+         'gxde-sound-theme' 'flakewm' 'gxde-desktop-schemas>=4.0.10' 'mobile-broadband-provider-info'
          'bamf' 'gxde-polkit-agent' 'xdotool' 'pam' 'libnl' 'dnsmasq' 'imwheel' 'procps-ng'
          'gxde-shell-tools' 'gxde-installer-timezones' 'gxde-api' 'fprintd'
          'gtk3' 'glib2' 'gdk-pixbuf-xlib' 'fontconfig' 'libinput' 'libx11' 'libxcb' 'libxcursor'

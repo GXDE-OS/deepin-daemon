@@ -72,6 +72,8 @@ type Manager struct {
 	LinePowerScreensaverDelay gsprop.Int `prop:"access:rw"`
 	// 接通电源时，不做任何操作，到关闭屏幕的时间
 	LinePowerScreenBlackDelay gsprop.Int `prop:"access:rw"`
+	// 接通电源时，不做任何操作，到锁屏的时间
+	LinePowerLockDelay gsprop.Int `prop:"access:rw"`
 	// 接通电源时，不做任何操作，到睡眠的时间
 	LinePowerSleepDelay gsprop.Int `prop:"access:rw"`
 
@@ -79,6 +81,8 @@ type Manager struct {
 	BatteryScreensaverDelay gsprop.Int `prop:"access:rw"`
 	// 使用电池时，不做任何操作，到关闭屏幕的时间
 	BatteryScreenBlackDelay gsprop.Int `prop:"access:rw"`
+	// 使用电池时，不做任何操作，到锁屏的时间
+	BatteryLockDelay gsprop.Int `prop:"access:rw"`
 	// 使用电池时，不做任何操作，到睡眠的时间
 	BatterySleepDelay gsprop.Int `prop:"access:rw"`
 
@@ -130,9 +134,11 @@ func newManager(service *dbusutil.Service) (*Manager, error) {
 
 	m.LinePowerScreensaverDelay.Bind(m.settings, settingKeyLinePowerScreensaverDelay)
 	m.LinePowerScreenBlackDelay.Bind(m.settings, settingKeyLinePowerScreenBlackDelay)
+	m.LinePowerLockDelay.Bind(m.settings, settingKeyLinePowerLockDelay)
 	m.LinePowerSleepDelay.Bind(m.settings, settingKeyLinePowerSleepDelay)
 	m.BatteryScreensaverDelay.Bind(m.settings, settingKeyBatteryScreensaverDelay)
 	m.BatteryScreenBlackDelay.Bind(m.settings, settingKeyBatteryScreenBlackDelay)
+	m.BatteryLockDelay.Bind(m.settings, settingKeyBatteryLockDelay)
 	m.BatterySleepDelay.Bind(m.settings, settingKeyBatterySleepDelay)
 	m.ScreenBlackLock.Bind(m.settings, settingKeyScreenBlackLock)
 	m.SleepLock.Bind(m.settings, settingKeySleepLock)
@@ -301,8 +307,10 @@ func (m *Manager) Reset() *dbus.Error {
 
 	var settingKeys = []string{
 		settingKeyLinePowerScreenBlackDelay,
+		settingKeyLinePowerLockDelay,
 		settingKeyLinePowerSleepDelay,
 		settingKeyBatteryScreenBlackDelay,
+		settingKeyBatteryLockDelay,
 		settingKeyBatterySleepDelay,
 		settingKeyScreenBlackLock,
 		settingKeySleepLock,

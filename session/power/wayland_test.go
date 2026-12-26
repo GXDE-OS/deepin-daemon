@@ -147,3 +147,40 @@ func TestDoLockSkipsWhenSessionLocked(t *testing.T) {
 	// If the guard is missing, doLock dereferences the nil helper and panics.
 	m.doLock()
 }
+
+func TestUpdateLockTaskIndependentOfScreenBlack(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
+
+	psp := &powerSavePlan{}
+
+	// Lock after screen black: both tasks must run, and screenBlack keeps
+	// handling the lock when ScreenBlackLock is enabled.
+	psp.Update(0, 300, 600, 900)
+	if psp.lockCoversScreenBlack.Load() {
+		t.Fatal("lock later than screen black should not cover it")
+	}
+	for _, task := range psp.metaTasks {
+		if task.ignore {
+			t.Fatalf("task %s should not be ignored", task.name)
+		}
+	}
+
+	// Lock before screen black: the lock task covers the idle lock and
+	// screenBlack must not send a second RequestLock.
+	psp.Update(0, 600, 300, 900)
+	if !psp.lockCoversScreenBlack.Load() {
+		t.Fatal("lock before screen black should cover it")
+	}
+
+	// Never lock on idle: screen black still locks when the setting is on.
+	psp.Update(0, 300, 0, 900)
+	if psp.lockCoversScreenBlack.Load() {
+		t.Fatal("a disabled lock task must not cover screen black")
+	}
+
+	// Suspend happens before the lock task, so the lock task is ignored.
+	psp.Update(0, 300, 900, 60)
+	if psp.lockCoversScreenBlack.Load() {
+		t.Fatal("an ignored lock task must not cover screen black")
+	}
+}

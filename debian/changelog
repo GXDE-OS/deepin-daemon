@@ -1,3 +1,13 @@
+deepin-daemon (4.0.26) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 电源管理新增独立的空闲锁屏时间：接通电源和使用电池分别对应
+    line-power-lock-delay / battery-lock-delay，到点后直接锁屏，不再只能由
+    熄屏触发；锁屏、熄屏和待机任务分开调度，锁屏时间晚于熄屏时仍能锁屏，
+    并避免与熄屏锁屏重复请求。
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 26 Dec 2026 17:42:00 +0800
+
 deepin-daemon (4.0.25) UNRELEASED; urgency=medium
 
   [ shenmo ]

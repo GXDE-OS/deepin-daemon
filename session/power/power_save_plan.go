@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/linuxdeepin/go-x11-client"
@@ -53,6 +54,10 @@ type powerSavePlan struct {
 	idleInhibited      bool
 	sessionLocked      bool
 	idleInhibitMu      sync.Mutex
+	// lockCoversScreenBlack is true when a separate lock task runs no later
+	// than the screen-black task, so screenBlack must not request the lock
+	// again (two concurrent RequestLock calls while already locked can hang).
+	lockCoversScreenBlack atomic.Bool
 
 	atomNetWMStateFullscreen    x.Atom
 	atomNetWMStateFocused       x.Atom
@@ -90,6 +95,7 @@ func (psp *powerSavePlan) initSettingsChangedHandler() {
 		switch key {
 		case settingKeyLinePowerScreensaverDelay,
 			settingKeyLinePowerScreenBlackDelay,
+			settingKeyLinePowerLockDelay,
 			settingKeyLinePowerSleepDelay:
 			if !m.OnBattery {
 				logger.Debug("Change OnLinePower plan")
@@ -98,6 +104,7 @@ func (psp *powerSavePlan) initSettingsChangedHandler() {
 
 		case settingKeyBatteryScreensaverDelay,
 			settingKeyBatteryScreenBlackDelay,
+			settingKeyBatteryLockDelay,
 			settingKeyBatterySleepDelay:
 			if m.OnBattery {
 				logger.Debug("Change OnBattery plan")
@@ -114,14 +121,14 @@ func (psp *powerSavePlan) OnBattery() {
 	logger.Debug("Use OnBattery plan")
 	m := psp.manager
 	psp.Update(m.BatteryScreensaverDelay.Get(), m.BatteryScreenBlackDelay.Get(),
-		m.BatterySleepDelay.Get())
+		m.BatteryLockDelay.Get(), m.BatterySleepDelay.Get())
 }
 
 func (psp *powerSavePlan) OnLinePower() {
 	logger.Debug("Use OnLinePower plan")
 	m := psp.manager
 	psp.Update(m.LinePowerScreensaverDelay.Get(), m.LinePowerScreenBlackDelay.Get(),
-		m.LinePowerSleepDelay.Get())
+		m.LinePowerLockDelay.Get(), m.LinePowerSleepDelay.Get())
 }
 
 func (psp *powerSavePlan) Reset() {
@@ -248,21 +255,30 @@ func (v metaTasks) Swap(i, j int) {
 	v[i], v[j] = v[j], v[i]
 }
 
-func (psp *powerSavePlan) Update(screenSaverStartDelay, screenBlackDelay, sleepDelay int32) {
+func (psp *powerSavePlan) Update(screenSaverStartDelay, screenBlackDelay, lockDelay, sleepDelay int32) {
 	psp.mu.Lock()
 	defer psp.mu.Unlock()
 
 	psp.interruptTasks()
-	logger.Debugf("update(screenSaverStartDelay=%vs, screenBlackDelay=%vs, sleepDelay=%vs)",
-		screenSaverStartDelay, screenBlackDelay, sleepDelay)
+	logger.Debugf("update(screenSaverStartDelay=%vs, screenBlackDelay=%vs, lockDelay=%vs, sleepDelay=%vs)",
+		screenSaverStartDelay, screenBlackDelay, lockDelay, sleepDelay)
 
-	tasks := make(metaTasks, 0, 3)
+	tasks := make(metaTasks, 0, 4)
 	if screenSaverStartDelay > 0 {
 		tasks = append(tasks, metaTask{
 			name:  "screenSaverStart",
 			step:  0,
 			delay: screenSaverStartDelay,
 			fn:    psp.startScreensaver,
+		})
+	}
+
+	if lockDelay > 0 {
+		tasks = append(tasks, metaTask{
+			name:  "lock",
+			step:  1,
+			delay: lockDelay,
+			fn:    psp.lockScreen,
 		})
 	}
 
@@ -289,6 +305,7 @@ func (psp *powerSavePlan) Update(screenSaverStartDelay, screenBlackDelay, sleepD
 
 	if len(tasks) == 0 {
 		psp.setScreenSaverTimeout(0)
+		psp.lockCoversScreenBlack.Store(false)
 		return
 	}
 	screenSaverTimeout := tasks[0].delay
@@ -314,6 +331,19 @@ func (psp *powerSavePlan) Update(screenSaverStartDelay, screenBlackDelay, sleepD
 			logger.Debugf("task %s will not run", t.name)
 		} else {
 			logger.Debugf("task %s: %ds", t.name, t.delay)
+		}
+	}
+
+	psp.lockCoversScreenBlack.Store(false)
+	if lockDelay > 0 {
+		for _, t := range tasks {
+			if t.name != "lock" {
+				continue
+			}
+			if !t.ignore && (screenBlackDelay == 0 || lockDelay <= screenBlackDelay) {
+				psp.lockCoversScreenBlack.Store(true)
+			}
+			break
 		}
 	}
 }
@@ -408,7 +438,7 @@ func (psp *powerSavePlan) screenBlack() {
 	taskF := newDelayedTask("screenFullBlack", fullBlackTime, func() {
 		psp.stopScreensaver()
 		logger.Info("Screen full black")
-		if manager.ScreenBlackLock.Get() {
+		if manager.ScreenBlackLock.Get() && !psp.lockTaskCoversScreenBlack() {
 			manager.lockWaitShow(2 * time.Second)
 		}
 
@@ -424,6 +454,17 @@ func (psp *powerSavePlan) screenBlack() {
 
 	})
 	psp.addTask(taskF)
+}
+
+func (psp *powerSavePlan) lockTaskCoversScreenBlack() bool {
+	return psp.lockCoversScreenBlack.Load()
+}
+
+// lockScreen is the idle lock task: lock the session at the configured lock
+// delay, independently of screen blanking and suspend.
+func (psp *powerSavePlan) lockScreen() {
+	logger.Info("Start lock screen")
+	psp.manager.lockWaitShow(2 * time.Second)
 }
 
 func (psp *powerSavePlan) shouldPreventIdle() (bool, error) {

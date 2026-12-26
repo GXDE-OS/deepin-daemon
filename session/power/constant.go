@@ -24,10 +24,12 @@ const (
 	// settingKeys
 	settingKeyBatteryScreensaverDelay = "battery-screensaver-delay"
 	settingKeyBatteryScreenBlackDelay = "battery-screen-black-delay"
+	settingKeyBatteryLockDelay        = "battery-lock-delay"
 	settingKeyBatterySleepDelay       = "battery-sleep-delay"
 
 	settingKeyLinePowerScreensaverDelay = "line-power-screensaver-delay"
 	settingKeyLinePowerScreenBlackDelay = "line-power-screen-black-delay"
+	settingKeyLinePowerLockDelay        = "line-power-lock-delay"
 	settingKeyLinePowerSleepDelay       = "line-power-sleep-delay"
 
 	settingKeyAdjustBrightnessEnabled       = "adjust-brightness-enabled"
