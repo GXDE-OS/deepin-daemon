@@ -22,7 +22,6 @@ package power
 import (
 	"errors"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,7 +29,6 @@ import (
 	"github.com/linuxdeepin/go-x11-client"
 	"github.com/linuxdeepin/go-x11-client/util/wm/ewmh"
 	"pkg.deepin.io/lib/gsettings"
-	"pkg.deepin.io/lib/procfs"
 )
 
 const submodulePSP = "PowerSavePlan"
@@ -59,9 +57,8 @@ type powerSavePlan struct {
 	// again (two concurrent RequestLock calls while already locked can hang).
 	lockCoversScreenBlack atomic.Bool
 
-	atomNetWMStateFullscreen    x.Atom
-	atomNetWMStateFocused       x.Atom
-	fullscreenWorkaroundAppList []string
+	atomNetWMStateFullscreen x.Atom
+	atomNetWMStateFocused    x.Atom
 }
 
 func newPowerSavePlan(manager *Manager) (string, submodule, error) {
@@ -79,8 +76,6 @@ func newPowerSavePlan(manager *Manager) (string, submodule, error) {
 		return submodulePSP, nil, err
 	}
 
-	p.fullscreenWorkaroundAppList = manager.settings.GetStrv(
-		"fullscreen-workaround-app-list")
 	if isWaylandSession() {
 		p.waylandIdle = newWaylandIdleWatcher(p.HandleIdleOn, p.HandleIdleOff)
 	}
@@ -467,6 +462,8 @@ func (psp *powerSavePlan) lockScreen() {
 	psp.manager.lockWaitShow(2 * time.Second)
 }
 
+// shouldPreventIdle reports whether an activated fullscreen window should
+// postpone the whole idle plan: screen blanking, idle locking, and suspend.
 func (psp *powerSavePlan) shouldPreventIdle() (bool, error) {
 	if !psp.manager.settings.GetBoolean(settingKeyFullScreenWorkaroundEnabled) {
 		return false, nil
@@ -480,35 +477,7 @@ func (psp *powerSavePlan) shouldPreventIdle() (bool, error) {
 		return false, err
 	}
 
-	isFullscreenAndFocused, err := psp.isWindowFullScreenAndFocused(activeWin)
-	if err != nil {
-		return false, err
-	}
-
-	if !isFullscreenAndFocused {
-		return false, nil
-	}
-
-	pid, err := ewmh.GetWMPid(conn, activeWin).Reply(conn)
-	if err != nil {
-		return false, err
-	}
-
-	p := procfs.Process(pid)
-	cmdline, err := p.Cmdline()
-	if err != nil {
-		return false, err
-	}
-
-	for _, arg := range cmdline {
-		for _, app := range psp.fullscreenWorkaroundAppList {
-			if strings.Contains(arg, app) {
-				logger.Debugf("match %q", app)
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	return psp.isWindowFullScreenAndFocused(activeWin)
 }
 
 // 开始 Idle
@@ -533,15 +502,17 @@ func (psp *powerSavePlan) HandleIdleOn() {
 		}
 	}
 
-	// While the session is locked, application idle inhibitors and the
-	// fullscreen workaround must not keep the display awake. The locker has
-	// already covered the desktop, so the fullscreen app is not being watched.
+	// While the session is locked, application idle inhibitors and fullscreen
+	// windows must not keep the display awake. The locker has already covered
+	// the desktop, so the fullscreen app is not being watched.
 	if !psp.sessionLocked {
 		preventIdle, err := psp.shouldPreventIdle()
 		if err != nil {
 			logger.Warning(err)
 		}
 		if preventIdle {
+			// Do not schedule any idle task: a fullscreen window postpones
+			// screen blanking, idle locking, and suspend together.
 			logger.Debug("prevent idle")
 			if isWaylandSession() {
 				if psp.waylandIdle != nil {

@@ -20,6 +20,7 @@ package power
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -74,28 +75,56 @@ func TestWaylandIdleWatcher(t *testing.T) {
 	}
 }
 
-func TestWaylandAppMatches(t *testing.T) {
+func TestRunWaylandActiveWindowHelper(t *testing.T) {
+	dir := t.TempDir()
+	helper := filepath.Join(dir, waylandActiveWindowHelperName)
+	script := "#!/bin/sh\n" +
+		"[ \"$1\" = \"--all\" ] || { echo 'missing --all' >&2; exit 9; }\n" +
+		"printf 'gxde-terminal\\t4\\n\\t12\\nfirefox\\t12\\n'\n"
+	if err := os.WriteFile(helper, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("DDE_WAYLAND_HELPER_DIR", "")
+	oldDir := waylandHelperDir
+	waylandHelperDir = dir
+	defer func() {
+		waylandHelperDir = oldDir
+	}()
+
+	got, err := runWaylandActiveWindowHelper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "firefox"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("runWaylandActiveWindowHelper() = %q, want %q", got, want)
+	}
+}
+
+func TestParseWaylandActiveWindowOutput(t *testing.T) {
 	tests := []struct {
-		appID   string
-		pattern string
-		want    bool
+		name string
+		out  string
+		want []string
 	}{
-		{"firefox", "firefox", true},
-		{"Google-chrome", "chrome", true},
-		{"chromium", "chrome", true},
-		{"gxde-movie", "gxde-movie", true},
-		{"deepin-movie", "gxde-movie", true},
-		{"libreoffice-impress", "soffice", true},
-		{"wps", "wpp", true},
-		{"gxde-terminal", "firefox", false},
-		{"something", "", false},
+		{"activated fullscreen", "firefox\t12\n", []string{"firefox"}},
+		{"no app id", "\t12\n", []string{""}},
+		{"activated only", "gxde-terminal\t4\n", nil},
+		{"fullscreen only", "firefox\t8\n", nil},
+		{"crlf", "firefox\t12\r\n", []string{"firefox"}},
+		{"malformed", "firefox\nfoo\tbar\n", nil},
+		{"mixed", "a\t12\nb\t4\nc\t13\n", []string{"a", "c"}},
 	}
 
 	for _, tt := range tests {
-		if got := waylandAppMatches(tt.appID, tt.pattern); got != tt.want {
-			t.Errorf("waylandAppMatches(%q, %q) = %v, want %v",
-				tt.appID, tt.pattern, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseWaylandActiveWindowOutput([]byte(tt.out))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parseWaylandActiveWindowOutput(%q) = %q, want %q",
+					tt.out, got, tt.want)
+			}
+		})
 	}
 }
 

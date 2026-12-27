@@ -1,3 +1,14 @@
+deepin-daemon (4.0.27) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 电源管理的全屏空闲抑制不再使用应用白名单：任何被激活的全屏窗口都会
+    顺延整条空闲计划，包括熄屏、独立空闲锁屏和待机；Wayland 改用
+    dde-wayland-active-window --all 的窗口状态位判断（不要求 app_id 非空），
+    X11 直接判断活动窗口的全屏状态，不再匹配应用名或命令行；
+    fullscreen-workaround-enabled 仍作为总开关。
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 27 Dec 2026 14:02:00 +0800
+
 deepin-daemon (4.0.26) UNRELEASED; urgency=medium
 
   [ shenmo ]

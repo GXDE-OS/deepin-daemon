@@ -36,6 +36,13 @@ const (
 	waylandActiveWindowHelperName = "dde-wayland-active-window"
 )
 
+// State bits from zwlr_foreign_toplevel_handle_v1.state, as printed by
+// dde-wayland-active-window --all.
+const (
+	waylandToplevelStateActivated  uint32 = 1 << 2
+	waylandToplevelStateFullscreen uint32 = 1 << 3
+)
+
 var waylandHelperDir = "/usr/lib/deepin-daemon"
 
 func isWaylandSession() bool {
@@ -92,7 +99,7 @@ func runWaylandActiveWindowHelper() ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, helper)
+	cmd := exec.CommandContext(ctx, helper, "--all")
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -102,47 +109,41 @@ func runWaylandActiveWindowHelper() ([]string, error) {
 		return nil, err
 	}
 
+	return parseWaylandActiveWindowOutput(out), nil
+}
+
+// parseWaylandActiveWindowOutput extracts the app_id of every activated
+// fullscreen toplevel from `dde-wayland-active-window --all` output. It keeps
+// an empty app_id: a fullscreen window without one still counts.
+func parseWaylandActiveWindowOutput(out []byte) []string {
 	var appIDs []string
 	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			appIDs = append(appIDs, line)
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" {
+			continue
 		}
+		sep := strings.LastIndexByte(line, '\t')
+		if sep < 0 {
+			continue
+		}
+		states, err := strconv.ParseUint(
+			strings.TrimSpace(line[sep+1:]), 10, 32)
+		if err != nil {
+			continue
+		}
+		if uint32(states)&waylandToplevelStateActivated == 0 ||
+			uint32(states)&waylandToplevelStateFullscreen == 0 {
+			continue
+		}
+		appIDs = append(appIDs, line[:sep])
 	}
-	return appIDs, nil
+	return appIDs
 }
 
-func waylandAppMatches(appID, pattern string) bool {
-	appID = strings.ToLower(appID)
-	pattern = strings.ToLower(strings.TrimSpace(pattern))
-	if pattern == "" {
-		return false
-	}
-	if strings.Contains(appID, pattern) {
-		return true
-	}
-
-	// The X11 workaround matches executable command lines. Wayland only
-	// gives us the app_id, so keep a few common aliases in sync.
-	switch pattern {
-	case "chrome":
-		return strings.Contains(appID, "chromium")
-	case "soffice":
-		return strings.Contains(appID, "libreoffice")
-	case "wpp":
-		return strings.Contains(appID, "wps")
-	case "gxde-movie", "deepin-movie":
-		return strings.Contains(appID, "gxde-movie") ||
-			strings.Contains(appID, "deepin-movie")
-	}
-	return false
-}
-
+// shouldPreventIdleWayland reports whether any activated fullscreen toplevel
+// exists. The app_id is not filtered: every fullscreen app counts.
 func (psp *powerSavePlan) shouldPreventIdleWayland() (bool, error) {
 	if !psp.manager.settings.GetBoolean(settingKeyFullScreenWorkaroundEnabled) {
-		return false, nil
-	}
-	if len(psp.fullscreenWorkaroundAppList) == 0 {
 		return false, nil
 	}
 
@@ -152,13 +153,9 @@ func (psp *powerSavePlan) shouldPreventIdleWayland() (bool, error) {
 		return false, nil
 	}
 
-	for _, appID := range appIDs {
-		for _, pattern := range psp.fullscreenWorkaroundAppList {
-			if waylandAppMatches(appID, pattern) {
-				logger.Debugf("match fullscreen app_id %q with %q", appID, pattern)
-				return true, nil
-			}
-		}
+	if len(appIDs) > 0 {
+		logger.Debugf("active fullscreen toplevels: %d", len(appIDs))
+		return true, nil
 	}
 	return false, nil
 }
