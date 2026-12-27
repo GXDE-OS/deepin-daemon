@@ -1,6 +1,6 @@
 # Maintainer: CharOfString <root@charofstring.cc>
 pkgname=gxde-deepin-daemon
-pkgver=4.0.27
+pkgver=4.0.28
 pkgrel=1
 pkgdesc='Daemon handling the GXDE session settings'
 arch=('x86_64' 'aarch64')
