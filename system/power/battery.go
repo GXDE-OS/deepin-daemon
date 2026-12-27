@@ -122,6 +122,14 @@ func (bat *Battery) notifyChange(propNames ...string) {
 func (bat *Battery) refresh(dev *gudev.Device) {
 	endDelay := bat.service.DelayEmitPropertyChanged(bat)
 	batInfo := battery.GetBatteryInfo(dev)
+	if batInfo != nil && dev.HasProperty("POWER_SUPPLY_CAPACITY") {
+		if parent := dev.GetParent(); parent != nil {
+			if parent.GetSubsystem() == "acpi" && parent.GetDriver() == "sbs" {
+				batInfo.Percentage = sbsPercentage(batInfo.Percentage, dev.GetProperty)
+			}
+			parent.Unref()
+		}
+	}
 	bat._refresh(batInfo)
 	if endDelay != nil {
 		endDelay()
