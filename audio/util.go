@@ -31,6 +31,12 @@ import (
 	"pkg.deepin.io/lib/pulse"
 )
 
+const (
+	soundEffectDest      = "com.deepin.daemon.SoundEffect"
+	soundEffectPath      = "/com/deepin/daemon/SoundEffect"
+	soundEffectPlaySound = "com.deepin.daemon.SoundEffect.PlaySound"
+)
+
 func isVolumeValid(v float64) bool {
 	if v < 0 || v > pulse.VolumeUIMax {
 		return false
@@ -42,8 +48,23 @@ func playFeedback() {
 	playFeedbackWithDevice("")
 }
 
-func playFeedbackWithDevice(device string) {
-	go soundutils.PlaySystemSound(soundutils.EventAudioVolumeChanged, device)
+// playFeedbackWithDevice asks the session-level SoundEffect service to play the
+// volume-change event. The service owns the playback lifecycle and selects the
+// output device, so the device argument is kept for callers but no longer used.
+func playFeedbackWithDevice(_ string) {
+	go func() {
+		sessionBus, err := dbus.SessionBus()
+		if err != nil {
+			logger.Warning("failed to get session bus:", err)
+			return
+		}
+
+		err = sessionBus.Object(soundEffectDest, soundEffectPath).Call(
+			soundEffectPlaySound, 0, soundutils.EventAudioVolumeChanged).Err
+		if err != nil {
+			logger.Warning("failed to play volume-change sound:", err)
+		}
+	}()
 }
 
 func toJSON(v interface{}) string {
