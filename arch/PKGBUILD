@@ -14,7 +14,7 @@ license=('GPL-3.0-or-later')
 depends=('upower' 'networkmanager' 'iso-codes' 'gvfs' 'gnome-keyring' 'gxde-desktop-base'
          'gxde-sound-theme' 'flakewm' 'gxde-desktop-schemas>=4.0.11' 'mobile-broadband-provider-info'
          'bamf' 'gxde-polkit-agent' 'xdotool' 'pam' 'libnl' 'dnsmasq' 'imwheel' 'procps-ng'
-         'gxde-shell-tools' 'gxde-installer-timezones' 'gxde-api' 'fprintd'
+         'gxde-shell-tools' 'gxde-installer-timezones' 'gxde-api>=4.0.7' 'fprintd'
          'gtk3' 'glib2' 'gdk-pixbuf-xlib' 'fontconfig' 'libinput' 'libx11' 'libxcb' 'libxcursor'
          'libxfixes' 'libxi' 'libxkbfile' 'libxtst' 'systemd-libs' 'libfprint' 'libpulse' 'glibc' 'wayland')
 optdepends=('proxychains-ng: application proxy'

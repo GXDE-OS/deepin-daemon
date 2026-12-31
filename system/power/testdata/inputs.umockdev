@@ -1,0 +1,37 @@
+P: /devices/gxde-test-battery
+E: SUBSYSTEM=power_supply
+E: POWER_SUPPLY_TYPE=Battery
+A: type=Battery\n
+A: present=1\n
+A: status=Discharging\n
+
+P: /devices/gxde-test-mains
+E: SUBSYSTEM=power_supply
+E: POWER_SUPPLY_TYPE=Mains
+E: POWER_SUPPLY_ONLINE=0
+A: type=Mains\n
+A: online=0\n
+
+P: /devices/gxde-test-usb1
+E: SUBSYSTEM=power_supply
+E: POWER_SUPPLY_TYPE=USB
+A: type=USB\n
+A: scope=System\n
+A: online=0\n
+
+P: /devices/gxde-test-usb2
+E: SUBSYSTEM=power_supply
+E: POWER_SUPPLY_TYPE=USB
+A: type=USB\n
+A: scope=System\n
+A: online=0\n
+
+P: /devices/gxde-test-peripheral
+E: SUBSYSTEM=power_supply
+E: POWER_SUPPLY_TYPE=USB
+A: type=USB\n
+A: scope=Device\n
+A: online=1\n
+
+P: /devices/gxde-test-removed
+E: SUBSYSTEM=power_supply

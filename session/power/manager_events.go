@@ -58,7 +58,10 @@ func (m *Manager) handleBeforeSuspend() {
 
 func (m *Manager) handleWakeup() {
 	logger.Debug("wakeup")
-	m.helper.Power.RefreshBatteries(0)
+	// Changes to external power during suspend may not generate a uevent.
+	if err := m.helper.Power.Refresh(0); err != nil {
+		logger.Warning("failed to refresh power after wakeup: ", err)
+	}
 	playSound(soundutils.EventWakeup)
 }
 
