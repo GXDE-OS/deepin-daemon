@@ -28,9 +28,9 @@ import (
 	"sync"
 	"time"
 
-	"pkg.deepin.io/gir/gudev-1.0"
 	"pkg.deepin.io/dde/api/powersupply"
 	"pkg.deepin.io/dde/api/powersupply/battery"
+	"pkg.deepin.io/gir/gudev-1.0"
 	"pkg.deepin.io/lib/arch"
 	"pkg.deepin.io/lib/dbus1"
 	"pkg.deepin.io/lib/dbusutil"
@@ -51,7 +51,9 @@ type Manager struct {
 	service     *dbusutil.Service
 	batteries   map[string]*Battery
 	batteriesMu sync.Mutex
-	ac          *AC
+	mainsMu     sync.Mutex
+	mainsTimer  *time.Timer
+	pollTimer   *time.Timer
 	gudevClient *gudev.Client
 
 	PropsMu      sync.RWMutex
@@ -102,67 +104,6 @@ func newManager(service *dbusutil.Service) (*Manager, error) {
 	return m, nil
 }
 
-type AC struct {
-	gudevClient *gudev.Client
-	sysfsPath   string
-}
-
-func newAC(manager *Manager, device *gudev.Device) *AC {
-	sysfsPath := device.GetSysfsPath()
-	return &AC{
-		gudevClient: manager.gudevClient,
-		sysfsPath:   sysfsPath,
-	}
-}
-
-func (ac *AC) newDevice() *gudev.Device {
-	return ac.gudevClient.QueryBySysfsPath(ac.sysfsPath)
-}
-
-func (m *Manager) refreshAC(ac *gudev.Device) {
-	online := ac.GetPropertyAsBoolean("POWER_SUPPLY_ONLINE")
-	logger.Debug("ac online:", online)
-	onBattery := !online
-
-	m.PropsMu.Lock()
-	m.setPropOnBattery(onBattery)
-	if m.PowerSavingModeAuto {
-		m.setPropPowerSavingModeEnabled(onBattery)
-	}
-	m.PropsMu.Unlock()
-}
-
-func (m *Manager) initAC(devices []*gudev.Device) {
-	var ac *gudev.Device
-	for _, dev := range devices {
-		if powersupply.IsMains(dev) {
-			ac = dev
-			break
-		}
-	}
-	if ac != nil {
-		m.refreshAC(ac)
-		m.ac = newAC(m, ac)
-
-		if noUEvent {
-			go func() {
-				c := time.Tick(2 * time.Second)
-				for {
-					select {
-					case _, ok := <-c:
-						if !ok {
-							logger.Error("Invalid ticker event")
-							return
-						}
-
-						m.RefreshMains()
-					}
-				}
-			}()
-		}
-	}
-}
-
 func (m *Manager) init() error {
 	subsystems := []string{"power_supply", "input"}
 	m.gudevClient = gudev.NewClient(subsystems)
@@ -172,13 +113,11 @@ func (m *Manager) init() error {
 
 	m.initLidSwitch()
 	devices := powersupply.GetDevices(m.gudevClient)
-	m.initAC(devices)
 	m.initBatteries(devices)
+	m.updateMains(readPowerSources(devices))
 	for _, dev := range devices {
 		dev.Unref()
 	}
-
-	m.gudevClient.Connect("uevent", m.handleUEvent)
 
 	cfg := loadConfigSafe()
 	m.PowerSavingModeEnabled = cfg.PowerSavingModeEnabled
@@ -209,6 +148,12 @@ func (m *Manager) init() error {
 		}
 	}
 
+	m.gudevClient.Connect("uevent", m.handleUEvent)
+	if noUEvent {
+		m.mainsMu.Lock()
+		m.pollTimer = time.AfterFunc(2*time.Second, m.pollMains)
+		m.mainsMu.Unlock()
+	}
 	return nil
 }
 
@@ -216,36 +161,24 @@ func (m *Manager) handleUEvent(client *gudev.Client, action string, device *gude
 	logger.Debug("on uevent action:", action)
 	defer device.Unref()
 
+	if device.GetSubsystem() != "power_supply" {
+		return
+	}
 	switch action {
-	case "change":
-		if powersupply.IsMains(device) {
-			if m.ac == nil {
-				m.ac = newAC(m, device)
-			} else if m.ac.sysfsPath != device.GetSysfsPath() {
-				logger.Warning("found another AC", device.GetSysfsPath())
-				return
-			}
-
-			// now m.ac != nil, and sysfsPath equal
-			m.refreshAC(device)
-			time.AfterFunc(1*time.Second, m.refreshBatteries)
-			time.AfterFunc(3*time.Second, m.refreshBatteries)
-
-		} else if powersupply.IsSystemBattery(device) {
-			m.addAndExportBattery(device)
-		}
-	case "add":
+	case "add", "change":
 		if powersupply.IsSystemBattery(device) {
 			m.addAndExportBattery(device)
 		}
-		// ignore add mains
-
 	case "remove":
-		if powersupply.IsSystemBattery(device) {
-			m.removeBattery(device)
-		}
+		// The device's sysfs attributes may already be gone.
+		m.removeBattery(device)
+	default:
+		return
 	}
 
+	// An adapter may change without sending its own event. Even a battery
+	// event is a reason to check all inputs again.
+	m.queueMainsRefresh()
 }
 
 func (m *Manager) initBatteries(devices []*gudev.Device) {
@@ -322,8 +255,6 @@ func (m *Manager) removeBattery(dev *gudev.Device) {
 		m.emitBatteryRemoved(bat)
 
 		bat.destroy()
-	} else {
-		logger.Warning("removeBattery failed: invalid sysfsPath ", sysfsPath)
 	}
 }
 
@@ -344,6 +275,14 @@ func (m *Manager) destroy() {
 	m.batteries = nil
 	m.batteriesMu.Unlock()
 
+	m.mainsMu.Lock()
+	defer m.mainsMu.Unlock()
+	if m.mainsTimer != nil {
+		m.mainsTimer.Stop()
+	}
+	if m.pollTimer != nil {
+		m.pollTimer.Stop()
+	}
 	if m.gudevClient != nil {
 		m.gudevClient.Unref()
 		m.gudevClient = nil

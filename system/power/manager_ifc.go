@@ -63,16 +63,9 @@ func (m *Manager) RefreshBatteries() *dbus.Error {
 
 func (m *Manager) RefreshMains() *dbus.Error {
 	logger.Debug("RefreshMains")
-	if m.ac == nil {
-		return nil
-	}
-
-	device := m.ac.newDevice()
-	if device == nil {
-		logger.Warning("RefreshMains: ac.newDevice failed")
-		return nil
-	}
-	m.refreshAC(device)
+	m.mainsMu.Lock()
+	defer m.mainsMu.Unlock()
+	m.refreshMainsLocked()
 	return nil
 }
 
