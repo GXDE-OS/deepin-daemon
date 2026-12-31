@@ -1,9 +1,10 @@
-GO111MODULE = off
+export GO111MODULE = off
 PREFIX = /usr
 GOPATH_DIR = gopath
 GOPKG_PREFIX = pkg.deepin.io/dde/daemon
 GOBUILD = go build
-GOPATH="/usr/share/gocode-gxde/:/usr/share/gocode/:${CURDIR}/${GOPATH_DIR}"
+GXDE_API_DIR ?= /usr/share/gocode/src/pkg.deepin.io/dde/api
+GOPATH = ${CURDIR}/${GOPATH_DIR}:/usr/share/gocode-gxde:/usr/share/gocode
 BINARIES =  \
 	    dde-session-daemon \
 	    dde-system-daemon \
@@ -31,9 +32,12 @@ prepare:
 		mkdir -p ${GOPATH_DIR}/src/$(dir ${GOPKG_PREFIX}); \
 		ln -sf ../../../.. ${GOPATH_DIR}/src/${GOPKG_PREFIX}; \
 		fi
+	# Prefer the installed powersupply over the snapshot in golang-gxde-dev.
+	@mkdir -p ${GOPATH_DIR}/src/pkg.deepin.io/dde/api
+	@ln -sfn "$(abspath $(GXDE_API_DIR))/powersupply" ${GOPATH_DIR}/src/pkg.deepin.io/dde/api/powersupply
 
 out/bin/%: prepare
-	env GOPATH="/usr/share/gocode-gxde/:${CURDIR}/${GOPATH_DIR}:${GOPATH}" ${GOBUILD} -o $@  ${GOPKG_PREFIX}/bin/${@F}
+	env GOPATH="${GOPATH}" ${GOBUILD} -o $@  ${GOPKG_PREFIX}/bin/${@F}
 
 out/bin/default-file-manager: bin/default-file-manager/main.c
 	gcc $^ $(shell pkg-config --cflags --libs gio-unix-2.0) -o $@
@@ -98,7 +102,7 @@ ts_to_policy:
 build: prepare out/bin/default-terminal out/bin/default-file-manager out/bin/desktop-toggle out/bin/dde-wayland-idle out/bin/dde-wayland-dpms out/bin/dde-wayland-active-window out/pam_deepin_auth.so $(addprefix out/bin/, ${BINARIES}) ts_to_policy
 
 test: prepare
-	env GOPATH="${GOPATH}:${CURDIR}/${GOPATH_DIR}" go test -v ./...
+	env GOPATH="${GOPATH}" go test -v ./...
 
 install: build translate install-dde-data install-icons install-pam-module
 	mkdir -pv ${DESTDIR}${PREFIX}/lib/deepin-daemon
