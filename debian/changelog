@@ -1,11 +1,14 @@
-deepin-daemon (4.0.29) UNRELEASED; urgency=medium
+deepin-daemon (4.0.30) UNRELEASED; urgency=medium
 
   [ shenmo ]
   * 音量调节提示音改为通过用户会话的 com.deepin.daemon.SoundEffect 服务
     播放，不再在 dde-session-daemon 进程内直接初始化 soundutils 播放器；
     音频服务重启后长驻进程中的旧播放状态不会再导致提示音消失。
 
- -- shenmo <shenmo@spark-app.store>  Thu, 31 Dec 2026 00:13:22 +0800
+  [ gfdgd_xi ]
+  * fix: 修复在使用部分代理时协议设置异常的问题
+
+ -- gfdgd_xi <3025613752@qq.com>  Fri, 01 Jan 2027 16:20:42 +0800
 
 deepin-daemon (4.0.28) UNRELEASED; urgency=medium
 
